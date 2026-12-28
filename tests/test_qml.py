@@ -41,7 +41,10 @@ class QmlTests(unittest.TestCase):
         self.addCleanup(qInstallMessageHandler, self.handler)
         self.inbox = tempfile.TemporaryDirectory()
         self.addCleanup(self.inbox.cleanup)
-        writer_patch = patch('arm.LabelJobWriter', side_effect=lambda *a, **k: LabelJobWriter(self.inbox.name))
+        self.inbox_dir = Path(self.inbox.name) / "bartender_inbox"
+        self.inbox_dir.mkdir()
+        self.pdf_dir = Path(self.inbox.name) / "bartender_pdf"
+        writer_patch = patch('arm.LabelJobWriter', side_effect=lambda *a, **k: LabelJobWriter(self.inbox_dir))
         writer_patch.start()
         self.addCleanup(writer_patch.stop)
         self.app_controller = AppController()
@@ -256,7 +259,7 @@ class QmlTests(unittest.TestCase):
             weight_left = self.find("armCurrentWeightBlock").mapToScene(QPointF(0, 0)).x()
             history_left = history_table.mapToScene(QPointF(0, 0)).x()
             self.assertLess(weight_left, history_left)
-            pending = Path(self.inbox.name) / "pending_total.xml"
+            pending = self.inbox_dir / "pending_total.xml"
             pending.write_bytes(b"<LabelJob/>")
             self.click("armStartButton")
             self.wait_idle()
@@ -351,7 +354,7 @@ class QmlTests(unittest.TestCase):
 
     def _read_jobs(self):
         jobs = []
-        for path in sorted(Path(self.inbox.name).glob("*.btxml")):
+        for path in sorted(self.inbox_dir.glob("*.btxml")):
             root = ET.parse(path).getroot()
             self.assertEqual(root.tag, "XMLScript")
             cmd = root.find("Command/Print")
@@ -379,7 +382,7 @@ class QmlTests(unittest.TestCase):
             QTest.qWait(100)
             c.selectLabel(0)
             self.wait_idle()
-            inbox = Path(self.inbox.name)
+            inbox = self.inbox_dir
             folder = inbox / "keep"
             folder.mkdir()
             for suffix in ("received", "failed", "btxml", "tmp", "xml"):
@@ -481,7 +484,7 @@ class QmlTests(unittest.TestCase):
                 self.assertEqual(self._read_jobs()[-1][1], expected)
                 self.assertEqual(len(self._read_jobs()), 6 + row)
                 self.assertEqual(c.arm.history.rowCount(), 3)
-            original = next(Path(self.inbox.name).glob("*_total_*.btxml"))
+            original = next(self.inbox_dir.glob("*_total_*.btxml"))
             received = original.rename(original.with_suffix(".received"))
             changed = received.read_bytes().replace(b"777", b"888")
             received.write_bytes(changed)
@@ -811,6 +814,78 @@ class QmlTests(unittest.TestCase):
         check_transition(0, width)
         self.click("labelsTab")
         check_transition(width, 0)
+
+    def test_piece_print_dialog_prints_copies_and_clears_pdf(self):
+        c = self.app_controller
+        unit = LabelRecord.from_fields("001", "unit.btw", "111", "Штучная метка", unit_printer="Принтер 1")
+        pdf_unit = LabelRecord.from_fields("002", "pdf.btw", "222", "PDF метка")
+        fields = [("bt_massa", "1"), ("bt_shtrih", "250076148904")]
+        with patch('qt_controller.load_config', return_value={}), \
+             patch('db_connection.load_label_records', return_value=[unit, pdf_unit]), \
+             patch('qt_controller.load_label_fields', return_value=fields):
+            c.start()
+            self.wait_idle()
+            QTest.qWait(100)
+            c.selectLabel(0)
+            self.wait_idle()
+            self.assertTrue(self.find("pieceButton").property("enabled"))
+            self.assertEqual(self.find("pieceButton").property("text"), "ШТУЧ")
+            self.pdf_dir.mkdir()
+            (self.pdf_dir / "old.pdf").write_bytes(b"%PDF-1.4")
+            self.click("pieceButton")
+            QTest.qWait(100)
+            dialog = self.find("piecePrintDialog")
+            self.assertTrue(dialog.property("visible"))
+            self.assertEqual(list(self.pdf_dir.iterdir()), [])
+            self.assertFalse(self.find("piecePrintButton").property("enabled"))
+            self.find("pieceCountField").setProperty("text", "2")
+            self.find("pieceWeightField").setProperty("text", "2.500")
+            self.app.processEvents()
+            self.assertTrue(self.find("piecePrintButton").property("enabled"))
+            self.click("piecePrintButton")
+            self.wait_idle()
+            jobs = self._read_jobs()
+            self.assertEqual(len(jobs), 1)
+            name, job = jobs[0]
+            self.assertIn("_unit_", name)
+            self.assertEqual(job["printer"], "Принтер 1")
+            self.assertEqual(job["format"], "unit.btw")
+            self.assertEqual(job["bt_massa"], "2.500")
+            self.assertEqual(job["bt_shtrih"], "250076102500")
+            btxml = self.inbox_dir / (name[:-len(".btxml")] + ".btxml")
+            self.assertEqual(ET.parse(btxml).findtext("Command/Print/PrintSetup/IdenticalCopiesOfLabel"), "2")
+            self.find("pieceWeightField").setProperty("text", "100.000")
+            self.app.processEvents()
+            self.click("piecePrintButton")
+            self.wait_idle()
+            self.assertEqual(len(self._read_jobs()), 1)
+            self.assertIn("не помещается", c.consoleText)
+            c.selectLabel(1)
+            self.wait_idle()
+            (self.pdf_dir / "again.pdf").write_bytes(b"%PDF-1.4")
+            self.click("pieceCloseButton")
+            QTest.qWait(50)
+            self.assertFalse(dialog.property("visible"))
+            self.assertEqual(list(self.pdf_dir.iterdir()), [])
+            self.click("pieceButton")
+            QTest.qWait(100)
+            self.find("pieceCountField").setProperty("text", "1")
+            self.find("pieceWeightField").setProperty("text", "1,234")
+            self.app.processEvents()
+            self.click("piecePrintButton")
+            self.wait_idle()
+            jobs = self._read_jobs()
+            self.assertEqual(len(jobs), 2)
+            name, job = jobs[-1]
+            self.assertEqual(job["printer"], "PDF")
+            self.assertEqual(job["bt_massa"], "1.234")
+            setup = ET.parse(self.inbox_dir / name)
+            pdf_path = setup.findtext("Command/Print/PrintSetup/PrintToFileName")
+            self.assertTrue(pdf_path)
+            self.assertEqual(Path(pdf_path).parent, self.pdf_dir.resolve())
+            QTest.keyClick(self.window, Qt.Key.Key_Escape)
+            QTest.qWait(100)
+            self.assertFalse(dialog.property("visible"))
 
     def test_offline_start_and_exit(self):
         c = self.app_controller

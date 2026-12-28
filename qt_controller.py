@@ -63,6 +63,7 @@ class AppController(QObject, WorkstationActions, ArmActions):
     workstationsChanged = Signal()
     settingsLoaded = Signal()
     armRequested = Signal()
+    piecePrintRequested = Signal()
     editLabelRequested = Signal()
     armLabelsChanged = Signal()
     printersChanged = Signal()

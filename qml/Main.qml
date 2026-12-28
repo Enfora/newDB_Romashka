@@ -18,6 +18,8 @@ ApplicationWindow {
     onClosing: {
         if (armDialog.visible)
             armDialog.close()
+        if (pieceDialog.visible)
+            pieceDialog.close()
     }
     readonly property bool dark: backend.theme === "dark" || (backend.theme === "system" && Application.styleHints.colorScheme === Qt.ColorScheme.Dark)
     MaterialStyle.Material.theme: dark ? MaterialStyle.Material.Dark : MaterialStyle.Material.Light
@@ -314,6 +316,8 @@ ApplicationWindow {
                                 Button {
                                     id: defineButton
                                     objectName: "defineFieldsButton"
+                                    implicitWidth: 80
+                                    implicitHeight: 32
                                     text: window.backend.defining ? "Сравниваю…" : "ОПР"
                                     icon.source: "icons/read-data.svg"
                                     icon.width: 16
@@ -329,6 +333,8 @@ ApplicationWindow {
                                 }
                                 Button {
                                     objectName: "defineFieldsWithValuesButton"
+                                    implicitWidth: 80
+                                    implicitHeight: 32
                                     text: "ОПР ЗЧ"
                                     enabled: labelsPage.ready && window.backend.selectedPath.length > 0
                                     palette.button: "#2f6f48"
@@ -338,6 +344,29 @@ ApplicationWindow {
                                     onClicked: window.backend.defineFieldsWithValues()
                                 }
                                 Item { Layout.fillWidth: true }
+                                Button {
+                                    id: pieceButton
+                                    objectName: "pieceButton"
+                                    implicitWidth: 80
+                                    implicitHeight: 32
+                                    text: "ШТУЧ"
+                                    enabled: labelsPage.ready && window.backend.selectedPath.length > 0
+                                        && window.backend.selectedLabelType !== "Итоговая"
+                                    opacity: enabled ? 1.0 : 0.4
+                                    palette.button: "#2563a8"
+                                    palette.buttonText: "white"
+                                    MaterialStyle.Material.background: "#2563a8"
+                                    MaterialStyle.Material.foreground: "white"
+                                    contentItem: Text {
+                                        text: pieceButton.text
+                                        font: pieceButton.font
+                                        color: pieceButton.palette.buttonText
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        elide: Text.ElideRight
+                                    }
+                                    onClicked: window.backend.openPiecePrint()
+                                }
                                 Button {
                                     id: armButton
                                     objectName: "armButton"
@@ -554,12 +583,14 @@ ApplicationWindow {
         target: window.backend
         function onSettingsLoaded() { tabs.currentIndex = 1 }
         function onArmRequested() { window.requestActivate(); armDialog.open() }
+        function onPiecePrintRequested() { window.requestActivate(); pieceDialog.open() }
         function onEditLabelRequested() { editor.launch(true) }
     }
 
     LabelEditor { id: editor; backend: window.backend }
     WorkstationEditor { id: workstationEditor; backend: window.backend }
     ArmDialog { id: armDialog; parent: Overlay.overlay; backend: window.backend }
+    PiecePrintDialog { id: pieceDialog; parent: Overlay.overlay; backend: window.backend }
 
     Popup {
         id: previewFullscreen

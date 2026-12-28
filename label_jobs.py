@@ -70,13 +70,18 @@ class LabelJobWriter:
     def directory(self) -> Path:
         return self._directory
 
-    def clear(self) -> int:
-        """Удаляет все файлы очереди заданий в папке Integration Builder."""
-        if not self._directory.is_dir():
+    @property
+    def pdf_directory(self) -> Path:
+        """Папка, куда BarTender сохраняет PDF вместо печати на принтер."""
+        return self._directory.resolve().parent / PDF_DIR_NAME
+
+    @staticmethod
+    def _clear_directory(directory: Path) -> int:
+        if not directory.is_dir():
             return 0
         removed = 0
         first_error = None
-        for entry in self._directory.iterdir():
+        for entry in directory.iterdir():
             if entry.is_file():
                 try:
                     entry.unlink()
@@ -89,6 +94,14 @@ class LabelJobWriter:
         if first_error is not None:
             raise first_error
         return removed
+
+    def clear(self) -> int:
+        """Удаляет все файлы очереди заданий в папке Integration Builder."""
+        return self._clear_directory(self._directory)
+
+    def clear_pdfs(self) -> int:
+        """Удаляет все файлы из папки bartender_pdf."""
+        return self._clear_directory(self.pdf_directory)
 
     def write(
         self,
@@ -119,7 +132,7 @@ class LabelJobWriter:
         pdf = printer.casefold() in ("microsoft print to pdf", "pdf")
         ET.SubElement(setup, "Printer").text = "PDF" if pdf else printer
         if pdf:
-            folder = self._directory.resolve().parent / PDF_DIR_NAME
+            folder = self.pdf_directory
             folder.mkdir(parents=True, exist_ok=True)
             stamp = created.isoformat(timespec="microseconds").replace(":", "-").replace("+", "-")
             filename = f"{stamp}_{label_type}_{weight_text}.pdf"

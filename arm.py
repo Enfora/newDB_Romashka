@@ -9,9 +9,11 @@ BarTender Integration Builder в папке ``bartender_inbox``.
 from __future__ import annotations
 
 import random
+import re
 import time
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from functools import partial
 from pathlib import Path
 from queue import Empty, SimpleQueue
@@ -32,6 +34,24 @@ if TYPE_CHECKING:
     from qt_controller import AppController
 
 _DEFAULTS = dict(SYSTEM_FIELD_DEFAULTS)
+_PIECE_WEIGHT_RE = re.compile(r"^(\d{1,12})(?:[.,](\d{1,3}))?$")
+_PIECE_COUNT_MAX = 99999
+
+
+def parse_piece_weight(value) -> float | None:
+    """Проверяет вес в формате 15.3 и возвращает значение в кг."""
+    text = str(value or "").strip().replace(" ", "")
+    match = _PIECE_WEIGHT_RE.fullmatch(text)
+    if match is None:
+        return None
+    whole, fraction = match.groups()
+    try:
+        weight = Decimal(f"{whole}.{(fraction or '0').ljust(3, '0')}")
+    except InvalidOperation:
+        return None
+    if weight <= 0:
+        return None
+    return float(weight)
 
 
 @dataclass(frozen=True)
@@ -291,6 +311,42 @@ class ArmService(QObject):
         if removed:
             self._log(f"Из очереди печати удалено файлов: {removed}.")
 
+    @Slot()
+    def clearPdfOutput(self) -> None:
+        try:
+            removed = self._job_writer.clear_pdfs()
+        except OSError as error:
+            self._log(f"Не удалось полностью очистить папку PDF: {error}")
+            return
+        if removed:
+            self._log(f"Из папки PDF удалено файлов: {removed}.")
+
+    @Slot(int, str, result=bool)
+    def printPieceLabels(self, count: int, weight_text: str) -> bool:
+        """Печать штучных этикеток выбранного артикула с заданным весом и числом копий."""
+        context = self._contexts.get(self._selected_id) if self._selected_id is not None else None
+        if context is None:
+            self._log("Не выбрана штучная этикетка для печати.")
+            return False
+        if context.label_type.casefold() == "итоговая":
+            self._log("Печать штучных этикеток недоступна для итоговой этикетки.")
+            return False
+        if count < 1 or count > _PIECE_COUNT_MAX:
+            self._log(f"Количество этикеток должно быть от 1 до {_PIECE_COUNT_MAX}.")
+            return False
+        weight = parse_piece_weight(weight_text)
+        if weight is None:
+            self._log("Укажите вес в формате 15.3 (больше нуля, не более 3 знаков после запятой).")
+            return False
+        created_at = datetime.now().astimezone()
+        builder = partial(write_unit_label_job, copies=count)
+        path = self._write_label_job(builder, UNIT_KIND_TITLE, context, weight,
+                                     context.unit_printer, created_at)
+        if path is None:
+            return False
+        self._log(f"Отправлено на печать штучных этикеток: {count} шт., вес {weight:.3f} кг.")
+        return True
+
     def _clear_history(self) -> None:
         self._history_jobs.clear()
         self._history.replace([])
@@ -544,6 +600,11 @@ class ArmService(QObject):
 def open_arm_form(controller: "AppController") -> None:
     """Событие кнопки «АРМ»: открывает модальное окно АРМ."""
     controller.armRequested.emit()
+
+
+def open_piece_print_form(controller: "AppController") -> None:
+    """Событие кнопки «ШТУЧ»: открывает окно печати штучных этикеток."""
+    controller.piecePrintRequested.emit()
 
 
 def start_weighing(controller: "AppController") -> None:

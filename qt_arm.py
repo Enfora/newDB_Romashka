@@ -4,7 +4,7 @@ from uuid import UUID
 
 from PySide6.QtCore import Slot
 
-from arm import (close_pack, open_arm_form, start_weighing,
+from arm import (close_pack, open_arm_form, open_piece_print_form, start_weighing,
                  stop_weighing, test_weight)
 from arm_fields import ArmLabelSet, find_total_label
 from label_records import SYSTEM_FIELD_DEFAULTS, LabelFields, LabelRecord
@@ -68,6 +68,17 @@ class ArmActions:
     def openArm(self) -> None:
         if self._selected is not None and self._select_arm_record(self._selected):
             open_arm_form(self)
+
+    @Slot()
+    def openPiecePrint(self) -> None:
+        record = self._records.get(self._selected)
+        if record is None:
+            return
+        if record.label_type.strip().casefold() == "итоговая":
+            self._log("Печать штучных этикеток недоступна для итоговой этикетки.")
+            return
+        if self._select_arm_record(self._selected):
+            open_piece_print_form(self)
 
     @Slot(str)
     def armSelectLabel(self, label_id: str) -> None:

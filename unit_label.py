@@ -18,6 +18,7 @@ def write_unit_label_job(
     *,
     weight: float,
     printer: str,
+    copies: int = 1,
     created_at: datetime | None = None,
 ) -> Path:
     """Создаёт XML-задание печати штучной этикетки из кэшированных полей АРМ."""
@@ -29,5 +30,6 @@ def write_unit_label_job(
         label_type=LABEL_TYPE,
         fields=list(context.fields),
         weight=weight,
+        copies=copies,
         created_at=created,
     )
