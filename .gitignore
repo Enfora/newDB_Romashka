@@ -2,3 +2,4 @@ db_config.json
 venv/
 __pycache__/
 bartender_inbox/
+bartender_pdf/
