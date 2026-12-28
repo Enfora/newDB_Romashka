@@ -108,7 +108,7 @@ class QmlTests(unittest.TestCase):
         self.assertEqual(tabs.property("currentIndex"), 0)
         with tempfile.TemporaryDirectory() as work, patch.object(db, "CONFIG_PATH", Path(work) / "db_config.json"):
             incoming = Path(work) / "import.json"
-            incoming.write_text(json.dumps({"host": "test-server", "port": 5439, "password": "demo"}), encoding="utf-8")
+            incoming.write_text(json.dumps({"host": "test-server", "port": 5439, "password": "demo", "ip_address": "192.168.1.50"}), encoding="utf-8")
             self.call("importSettingsItem", "triggered")
             dialog = self.find("configFileDialog")
             self.assertTrue(dialog.property("visible"))
@@ -122,15 +122,12 @@ class QmlTests(unittest.TestCase):
                 self.assertEqual(self.find("config_" + key).property("text"), value)
             self.assertNotEqual(self.find("config_password").property("displayText"), "demo")
             self.assertEqual(self.find("config_host").property("displayText"), "test-server")
-            self.assertEqual(self.find("config_ip_address").property("text"), "")
+            self.assertNotIn("ip_address", c.config)
             self.assertEqual(self.find("config_stability_threshold").property("text"), "5")
             self.assertEqual(self.find("config_poll_interval").property("text"), "0.01")
             host = self.find("config_host")
             host.setProperty("text", "edited-host")
             self.call("config_host", "textEdited")
-            ip_address = self.find("config_ip_address")
-            ip_address.setProperty("text", "192.168.1.50")
-            self.call("config_ip_address", "textEdited")
             stability = self.find("config_stability_threshold")
             stability.setProperty("text", "7")
             self.call("config_stability_threshold", "textEdited")
@@ -140,7 +137,7 @@ class QmlTests(unittest.TestCase):
             self.call("saveSettingsItem", "triggered")
             saved = db.load_config()
             self.assertEqual(saved["host"], "edited-host")
-            self.assertEqual(saved["ip_address"], "192.168.1.50")
+            self.assertNotIn("ip_address", json.loads(db.CONFIG_PATH.read_text(encoding="utf-8")))
             self.assertEqual(saved["stability_threshold"], "7")
             self.assertEqual(saved["poll_interval"], "0.25")
             for name in ("dark", "light", "system"):
@@ -185,34 +182,19 @@ class QmlTests(unittest.TestCase):
             self.click("connectionTab")
             self.assertEqual(tabs.property("currentIndex"), 1)
 
-    def test_printer_settings_click_and_save(self):
-        c = self.app_controller
-        with tempfile.TemporaryDirectory() as work, \
-             patch.object(db, "CONFIG_PATH", Path(work) / "db_config.json"), \
-             patch('qt_controller.available_printers', return_value=["Принтер 1", "Принтер 2"]):
-            self.click("connectionTab")
-            QTest.qWait(300)
-            unit = self.find("config_unit_printer")
-            total = self.find("config_total_printer")
-            self.assertEqual(unit.property("text"), "")
-            self.assertEqual(total.property("text"), "")
-            self.click("config_unit_printer")
-            QTest.qWait(100)
-            self.assertEqual(c.printers, ["Принтер 1", "Принтер 2"])
-            menu = self.find("config_unit_printerMenu")
-            self.assertTrue(menu.property("visible"))
-            QMetaObject.invokeMethod(menu, "close")
-            QTest.qWait(50)
-            c.setConfigValue("unit_printer", "Принтер 2")
-            c.setConfigValue("total_printer", "Принтер 1")
-            self.assertEqual(unit.property("text"), "Принтер 2")
-            self.assertEqual(total.property("text"), "Принтер 1")
-            self.call("saveSettingsItem", "triggered")
-            saved = db.load_config()
-            self.assertEqual(saved["unit_printer"], "Принтер 2")
-            self.assertEqual(saved["total_printer"], "Принтер 1")
-            self.assertNotIn("unit_printer", db._connection_settings(saved))
-            self.assertNotIn("total_printer", db._connection_settings(saved))
+    def test_printers_are_workstation_only(self):
+        legacy = {"host": "test-server", "unit_printer": "A", "total_printer": "B"}
+        with tempfile.TemporaryDirectory() as work, patch.object(db, "CONFIG_PATH", Path(work) / "db_config.json"):
+            db.CONFIG_PATH.write_text(json.dumps(legacy), encoding="utf-8")
+            loaded = db.load_config()
+            self.assertEqual(loaded["host"], "test-server")
+            db.save_config(legacy)
+            saved = json.loads(db.CONFIG_PATH.read_text(encoding="utf-8"))
+            for key in ("unit_printer", "total_printer"):
+                self.assertNotIn(key, loaded)
+                self.assertNotIn(key, saved)
+                self.assertNotIn(key, self.app_controller.config)
+                self.assertIsNone(self.window.findChild(QObject, "config_" + key))
 
     def test_label_tables_filters_splitter_and_field_actions(self):
         c = self.app_controller
@@ -274,9 +256,12 @@ class QmlTests(unittest.TestCase):
             weight_left = self.find("armCurrentWeightBlock").mapToScene(QPointF(0, 0)).x()
             history_left = history_table.mapToScene(QPointF(0, 0)).x()
             self.assertLess(weight_left, history_left)
+            pending = Path(self.inbox.name) / "pending_total.xml"
+            pending.write_bytes(b"<LabelJob/>")
             self.click("armStartButton")
             self.wait_idle()
             self.assertIn("Старт взвешивания.", c.consoleText)
+            self.assertEqual(pending.read_bytes(), b"<LabelJob/>")
             self.click("armTestButton")
             self.wait_idle()
             QTest.qWait(60)
@@ -289,7 +274,7 @@ class QmlTests(unittest.TestCase):
             self.assertEqual(c.arm.history.data(c.arm.history.index(0, 1)), "Штучная")
             self.assertIn("Тест", c.arm.history.data(c.arm.history.index(0, 3)))
             self.assertEqual(self.find("armHistoryTableName").property("text"),
-                             "Таблица: label_creation_history")
+                             "История взвешиваний")
             self.click("armClosePackButton")
             self.wait_idle()
             self.assertIn("Пачка закрыта.", c.consoleText)
@@ -306,7 +291,8 @@ class QmlTests(unittest.TestCase):
             self.wait_idle()
             read.assert_called_once_with("first.btw")
             self.assertEqual([c.fields.data(c.fields.index(row, 2)) for row in range(c.fields.rowCount())],
-                             ["", "", "!", "!", "", ""])
+                             ["", "", "!", "", ""])
+            self.assertNotIn("Лишнее", [row[0] for row in c.fields.rows()])
             self.assertEqual(c.fields.data(c.fields.index(field_index("Общее"), 1)), "0001")
             self.assertEqual(c.fields.data(c.fields.index(field_index("Новое"), 1)), "")
             self.click("saveLabelButton")
@@ -335,6 +321,7 @@ class QmlTests(unittest.TestCase):
             self.assertEqual(c.fields.data(c.fields.index(field_index("GTIN"), 1)), "12345678901234")
             self.click("defineFieldsWithValuesButton")
             self.wait_idle()
+            self.assertNotIn("Лишнее", [row[0] for row in c.fields.rows()])
             self.assertEqual(c.fields.data(c.fields.index(field_index("Общее"), 1)), "0002")
             self.assertEqual(c.fields.data(c.fields.index(field_index("Новое"), 1)), "шаблон")
             self.assertEqual(c.fields.data(c.fields.index(field_index("pieces_entry"), 1)), "8")
@@ -364,12 +351,14 @@ class QmlTests(unittest.TestCase):
 
     def _read_jobs(self):
         jobs = []
-        for path in sorted(Path(self.inbox.name).glob("*.xml")):
+        for path in sorted(Path(self.inbox.name).glob("*.btxml")):
             root = ET.parse(path).getroot()
-            job = {child.tag: child.text or "" for child in root if child.tag != "Fields"}
-            fields = root.find("Fields")
-            if fields is not None:
-                job.update({field.get("Name", ""): field.text or "" for field in fields})
+            self.assertEqual(root.tag, "XMLScript")
+            cmd = root.find("Command/Print")
+            self.assertEqual(cmd.find("PrintSetup/PrintToFileName") is not None,
+                             cmd.findtext("PrintSetup/Printer") == "PDF")
+            job = {"format": cmd.findtext("Format"), "printer": cmd.findtext("PrintSetup/Printer")}
+            job.update({item.get("Name"): item.findtext("Value") for item in cmd.findall("NamedSubString")})
             jobs.append((path.name, job))
         return jobs
 
@@ -384,21 +373,29 @@ class QmlTests(unittest.TestCase):
         second = LabelRecord.from_fields("002", "second.btw", "222", "Вторая")
         with patch('qt_controller.load_config', return_value={}), \
              patch('db_connection.load_label_records', return_value=[first, second]), \
-             patch('qt_controller.load_label_fields', side_effect=lambda cfg, row: [("Поле", row.article)]) as load_fields:
+             patch('qt_controller.load_label_fields', side_effect=lambda cfg, row: [("Поле", row.article), ("bt_massa", "111")]) as load_fields:
             c.start()
             self.wait_idle()
-            c.setConfigValue("unit_printer", "Принтер 1")
             QTest.qWait(100)
             c.selectLabel(0)
             self.wait_idle()
+            inbox = Path(self.inbox.name)
+            folder = inbox / "keep"
+            folder.mkdir()
+            for suffix in ("received", "failed", "btxml", "tmp", "xml"):
+                (inbox / f"old.{suffix}").touch()
             self.click("armButton")
             QTest.qWait(100)
+            self.assertEqual(list(inbox.iterdir()), [folder])
             self.assertEqual(c.arm.selectedLabelId, str(first.id))
             self.assertNotIn("armLabelCombo", [item.objectName() for item in self.window.findChildren(QObject)]
                              + [item.objectName() for item in self.window.contentItem().childItems()])
             self.assertEqual(self.find("armSelectedArticle").property("text"), "Артикул: 111")
             self.assertEqual(self.find("armSelectedLabelName").property("text"), "Наименование: Первая")
-            self.click("armCloseButton")
+            (inbox / "pending.btxml").touch()
+            QTest.keyClick(self.window, Qt.Key.Key_Escape)
+            QTest.qWait(100)
+            self.assertEqual(list(inbox.iterdir()), [folder])
             c.selectLabel(1)
             self.wait_idle()
             self.click("armButton")
@@ -407,39 +404,35 @@ class QmlTests(unittest.TestCase):
             self.assertEqual(self.find("armSelectedArticle").property("text"), "Артикул: 222")
             self.assertEqual(self.find("armSelectedLabelName").property("text"), "Наименование: Вторая")
             loaded_for_arm = load_fields.call_count
-            self.click("armPrintUnitButton")
-            job = self._read_only_job()
-            self.assertEqual(job["__label_path"], "second.btw")
-            self.assertEqual(job["__printer"], "Принтер 1")
-            self.assertEqual(job["__label_type"], "Штучная")
-            self.assertEqual(job["Поле"], "222")
-            self.assertEqual(job["weight"], "0.000")
+            self.assertFalse(self.find("armPrintButton").property("enabled"))
+            self.assertEqual(self._read_jobs(), [])
             self.assertEqual(load_fields.call_count, loaded_for_arm)
             self.click("armCloseButton")
+            self.assertEqual(list(inbox.iterdir()), [folder])
 
     def test_arm_total_label_uses_same_article_template_and_fields(self):
         c = self.app_controller
-        unit = LabelRecord.from_fields("001", "unit.btw", "111", "Штучная метка")
+        unit = LabelRecord.from_fields("001", "unit.btw", "111", "Штучная метка", unit_printer="Принтер 1")
         total = LabelRecord.from_fields("001", "total.btw", "111", "Итоговая метка", "Итоговая")
         other = LabelRecord.from_fields("001", "other.btw", "999", "Чужая итоговая", "Итоговая")
         fields_by_path = {
-            "unit.btw": [("Поле", "штучная")],
-            "total.btw": [("Поле", "итоговая"), ("Номер партии", "777")],
+            "unit.btw": [("Поле", "штучная"), ("bt_massa", "111")],
+            "total.btw": [("Поле", "итоговая"), ("bt_massa", "111"), ("Номер партии", "777")],
             "other.btw": [("Поле", "чужая")],
         }
         with patch('qt_controller.load_config', return_value={}), \
              patch('db_connection.load_label_records', return_value=[unit, total, other]), \
              patch('qt_controller.load_label_fields', side_effect=lambda cfg, row: fields_by_path[row.label_path]) as load_fields, \
-             patch('db_connection.save_label_creation'):
+             patch('db_connection.save_label_creation') as save_creation:
             c.start()
             self.wait_idle()
-            c.setConfigValue("unit_printer", "Принтер 1")
-            c.setConfigValue("total_printer", "Принтер 2")
             QTest.qWait(100)
             unit_row = next(row for row in range(c.labels.rowCount())
                             if c.labels.data(c.labels.index(row, 2)) == "Штучная метка")
             c.selectLabel(unit_row)
             self.wait_idle()
+            calls_before_arm = load_fields.call_count
+            load_fields.side_effect = AssertionError("АРМ не должен запрашивать поля")
             self.click("armButton")
             QTest.qWait(100)
             self.assertEqual(c.arm.totalLabelId, str(total.id))
@@ -448,23 +441,82 @@ class QmlTests(unittest.TestCase):
             self.wait_idle()
             self.click("armTestButton")
             self.wait_idle()
+            history = self.find("armHistoryTable")
+            self.assertEqual(history.property("selectedRow"), 0)
+            self.assertTrue(self.find("armPrintButton").property("enabled"))
             self.click("armClosePackButton")
             self.wait_idle()
+            self.assertEqual(history.property("selectedRow"), 1)
             self.assertEqual(load_fields.call_count, loaded_for_arm)
             unit_job = next(job for name, job in self._read_jobs() if "_unit_" in name)
             total_job = next(job for name, job in self._read_jobs() if "_total_" in name)
-            self.assertEqual(unit_job["__label_path"], "unit.btw")
+            self.assertEqual(unit_job["format"], "unit.btw")
             self.assertEqual(unit_job["Поле"], "штучная")
-            self.assertEqual(unit_job["__printer"], "Принтер 1")
-            self.assertEqual(total_job["__label_path"], "total.btw")
-            self.assertEqual(total_job["__label_type"], "Итоговая")
+            self.assertEqual(unit_job["printer"], "Принтер 1")
+            self.assertEqual(total_job["format"], "total.btw")
             self.assertEqual(total_job["Поле"], "итоговая")
             self.assertEqual(total_job["Номер партии"], "777")
-            self.assertEqual(total_job["__printer"], "Принтер 2")
-            self.assertEqual(total_job["weight"], unit_job["weight"])
+            self.assertEqual(total_job["printer"], "PDF")
+            self.assertNotEqual(unit_job["bt_massa"], "111")
+            self.assertEqual(total_job["bt_massa"], unit_job["bt_massa"])
+            self.assertEqual(total_job["weight_1"], unit_job["bt_massa"])
+            self.assertNotIn("weight_1", unit_job)
+            self.click("armPrintButton")
+            self.assertEqual(self._read_jobs()[-1][1], total_job)
+            save_creation.assert_not_called()
+            self.assertEqual(load_fields.call_count, calls_before_arm)
+            c.arm._register_weight(123.456, 'Тест')
+            self.assertEqual(history.property("selectedRow"), 2)
+            self.click("armPrintButton")
+            self.assertEqual(self._read_jobs()[-1][1]["bt_massa"], "123.456")
             self.click("armStopButton")
             self.wait_idle()
+            view = self.find("armHistoryTableView")
+            for row, expected in enumerate((unit_job, total_job)):
+                point = view.mapToScene(QPointF(50, row * 32 + 15)).toPoint()
+                QTest.mouseClick(self.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point)
+                QTest.qWait(50)
+                self.assertEqual(history.property("selectedRow"), row)
+                self.click("armPrintButton")
+                self.assertEqual(self._read_jobs()[-1][1], expected)
+                self.assertEqual(len(self._read_jobs()), 6 + row)
+                self.assertEqual(c.arm.history.rowCount(), 3)
+            original = next(Path(self.inbox.name).glob("*_total_*.btxml"))
+            received = original.rename(original.with_suffix(".received"))
+            changed = received.read_bytes().replace(b"777", b"888")
+            received.write_bytes(changed)
+            self.click("armPrintButton")
+            self.assertEqual(self._read_jobs()[-1][1]["Номер партии"], "888")
+            received.rename(original.with_suffix(".failed"))
+            self.click("armPrintButton")
+            self.assertEqual(self._read_jobs()[-1][1]["Номер партии"], "888")
+            original.with_suffix(".failed").unlink()
+            before = self._read_jobs()
+            self.click("armPrintButton")
+            self.assertEqual(self._read_jobs(), before)
+            self.assertIn("В очереди нет задания", c.arm.status)
+            save_creation.assert_not_called()
+            self.assertEqual(load_fields.call_count, calls_before_arm)
+            self.click("armStartButton")
+            self.assertEqual(history.property("selectedRow"), -1)
+            self.assertFalse(self.find("armPrintButton").property("enabled"))
+            self.click("armTestButton")
+            self.assertGreater(c.arm.history.rowCount(), 0)
             self.click("armCloseButton")
+            self.assertFalse(c.arm.running)
+            self.assertEqual(c.arm.history.rowCount(), 0)
+            self.assertFalse(c.arm.canPrintHistory(0))
+            self.click("armButton")
+            QTest.qWait(100)
+            self.assertEqual(c.arm.history.rowCount(), 0)
+            self.assertEqual(history.property("selectedRow"), -1)
+            self.assertFalse(self.find("armPrintButton").property("enabled"))
+            self.assertEqual(c.arm.currentWeight, 0)
+            self.assertEqual(c.arm.totalWeight, 0)
+            self.click("armTestButton")
+            QTest.keyClick(self.window, Qt.Key.Key_Escape)
+            QTest.qWait(100)
+            self.assertEqual(c.arm.history.rowCount(), 0)
 
     def test_arm_button_disabled_for_total_label(self):
         c = self.app_controller

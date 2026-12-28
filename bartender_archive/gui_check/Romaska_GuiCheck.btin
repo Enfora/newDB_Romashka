@@ -1,0 +1,276 @@
+<IntegrationFile Name="Romaska_GuiCheck" Version="7" ID="d78291cd-1746-5ba0-a91b-08bcafb2ab35">
+  <ActionGroup Name="IntegrationFileActionGroup" ID="79d6d445-c663-560c-a043-5e90b184b071" RunMethod="Sequential" MessagingEnabled="false">
+    <Actions>
+      <FileIntegration Name="Romaska GUI Check" ID="663c0357-8845-58e6-9059-2ac85392757e" IgnoreErrors="true" DetectionMethod="Polling" PollingInterval="500" Filter="*.xml" DetectionActionFileOperation="Replace" DetectionExtension="received" Encoding="UnicodeUTF8" DetectedFileMinimumSize="1" FailureActionFileOperation="Replace">
+        <ActionGroup ID="26472276-af5b-581b-8de0-27e8784dd93f" RunMethod="Sequential" MessagingEnabled="false">
+          <Actions>
+            <ActionGroup Name="Чтение XML" ID="6a9ba2bb-347a-5e1f-a7de-a1893cdf88d2" RunMethod="Sequential" MessagingEnabled="false">
+              <Actions>
+                <XslTransformAction Name="XML → LabelPath" ID="d02e6b00-0460-5f07-bb7d-9518a09c1de1" IgnoreErrors="false" TransformOutputVariable="LabelPath">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:if test="not(normalize-space(__label_path)) or not(normalize-space(__printer)) or not(number(__copies) &gt; 0)"><xsl:message terminate="yes">Invalid LabelJob</xsl:message></xsl:if><xsl:value-of select="translate(__label_path,'/','\')"/></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → LabelKind" ID="8b15272a-7d67-518d-8e66-4b48e37cdaeb" IgnoreErrors="false" TransformOutputVariable="LabelKind">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:choose><xsl:when test="__label_type='Итоговая' or __label_type='total'">total</xsl:when><xsl:otherwise>unit</xsl:otherwise></xsl:choose></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → JobPrinter" ID="27557130-8b91-5ed8-8877-c29f19915e74" IgnoreErrors="false" TransformOutputVariable="JobPrinter">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:choose><xsl:when test="__printer='Microsoft Print to PDF'">PDF</xsl:when><xsl:otherwise><xsl:value-of select="__printer"/></xsl:otherwise></xsl:choose></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → JobCopies" ID="5af27e99-f7f0-5ffa-9805-10b62dc525ae" IgnoreErrors="false" TransformOutputVariable="JobCopies">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:value-of select="__copies"/></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → JobPdfName" ID="466d3f50-d54c-550b-94cb-686b61c5797c" IgnoreErrors="false" TransformOutputVariable="JobPdfName">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:value-of select="translate(__created_at,':+','--')"/>_<xsl:value-of select="__label_type"/>_<xsl:value-of select="Fields/Field[@Name='weight']"/>.pdf</xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → Weight" ID="c2bd9310-cc15-560b-9781-2eab3636ccb4" IgnoreErrors="false" TransformOutputVariable="Weight">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:value-of select="Fields/Field[@Name='weight']"/></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → Barcode" ID="1e0096ce-6c07-5126-8687-ecd9de1cb378" IgnoreErrors="false" TransformOutputVariable="Barcode">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:value-of select="Fields/Field[@Name='bt_shtrih']"/></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → ProductionDate" ID="2b00fa31-22cc-5bf0-baf8-ab91d25f57f3" IgnoreErrors="false" TransformOutputVariable="ProductionDate">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:value-of select="Fields/Field[@Name='bt_data']"/></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → ExpirationDate" ID="c8b22487-c8e3-5bcd-9e77-c16268382117" IgnoreErrors="false" TransformOutputVariable="ExpirationDate">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:value-of select="Fields/Field[@Name='bt_dateExpiration']"/></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → ProductName" ID="4aa1d391-295e-584f-ae17-f7be3bede973" IgnoreErrors="false" TransformOutputVariable="ProductName">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:value-of select="Fields/Field[@Name='НаименованиеПродукта']"/></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → ShortDescription" ID="3c8bbbc7-be76-5330-9bb3-23bbaa4fb643" IgnoreErrors="false" TransformOutputVariable="ShortDescription">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:value-of select="Fields/Field[@Name='КороткоеОписание']"/></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → DescriptionText" ID="41b4c775-eb5e-5ea4-a5d4-f38bd0b95c9e" IgnoreErrors="false" TransformOutputVariable="DescriptionText">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:value-of select="Fields/Field[@Name='РасширенноеОписание']"/></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → Manufacturer" ID="92d403c4-9dda-55da-92fb-34e2054a50c3" IgnoreErrors="false" TransformOutputVariable="Manufacturer">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:value-of select="Fields/Field[@Name='НаименованиеПроизводителя']"/></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → EAN128" ID="647a6874-4d84-57f2-9534-97bda172df1a" IgnoreErrors="false" TransformOutputVariable="EAN128">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:value-of select="Fields/Field[@Name='bt_ean128']"/></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → BatchNumber" ID="7abfe3aa-9e3e-5723-be1f-66f8d07d5858" IgnoreErrors="false" TransformOutputVariable="BatchNumber">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:value-of select="Fields/Field[@Name='bt_dataparty']"/></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → Pieces" ID="ccbf7796-1992-552d-b194-642413fb4cc3" IgnoreErrors="false" TransformOutputVariable="Pieces">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:value-of select="Fields/Field[@Name='pieces_entry']"/></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → ProductGTIN" ID="ce6f763d-f707-5321-9538-d3483c94c7e2" IgnoreErrors="false" TransformOutputVariable="ProductGTIN">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:value-of select="Fields/Field[@Name='GTIN']"/></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → ShelfLife" ID="10fb22c9-ca40-59d2-a06e-ef2ca85947a4" IgnoreErrors="false" TransformOutputVariable="ShelfLife">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:value-of select="Fields/Field[@Name='date_Expiration']"/></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → OriginalMass" ID="e7c21f5b-659d-5f8f-8c79-5431b7754f2a" IgnoreErrors="false" TransformOutputVariable="OriginalMass">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:value-of select="Fields/Field[@Name='bt_massa']"/></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → Weight1" ID="a9698d69-f906-51ea-81c3-b0476f8a1392" IgnoreErrors="false" TransformOutputVariable="Weight1">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:value-of select="Fields/Field[@Name='weight_1']"/></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → Weight2" ID="90fe735c-b45e-5dcd-b4d4-2926a2d6c31f" IgnoreErrors="false" TransformOutputVariable="Weight2">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:value-of select="Fields/Field[@Name='weight_2']"/></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → Weight3" ID="a52f905d-3518-5d25-8c34-25d74f648323" IgnoreErrors="false" TransformOutputVariable="Weight3">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:value-of select="Fields/Field[@Name='weight_3']"/></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → Weight4" ID="ae7547af-5ea9-56ff-9cf2-a050eff96e64" IgnoreErrors="false" TransformOutputVariable="Weight4">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:value-of select="Fields/Field[@Name='weight_4']"/></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → Weight12" ID="815ef79d-ede4-52e0-a863-46bcea5b4d95" IgnoreErrors="false" TransformOutputVariable="Weight12">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:value-of select="Fields/Field[@Name='weight_12']"/></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+                <XslTransformAction Name="XML → Weight13" ID="f5e231b2-bdb3-5696-bbdc-f4234596886d" IgnoreErrors="false" TransformOutputVariable="Weight13">
+                  <Source>
+                    <Value>%EventData%</Value>
+                  </Source>
+                  <XSL>
+                    <Value><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="text"/><xsl:template match="/LabelJob"><xsl:value-of select="Fields/Field[@Name='weight_13']"/></xsl:template></xsl:stylesheet></Value>
+                  </XSL>
+                </XslTransformAction>
+              </Actions>
+            </ActionGroup>
+            <ActionGroup Name="Штучная" ID="b2242339-52c0-5316-adf0-29e549073454" RunMethod="Sequential" MessagingEnabled="false" RunType="UseConditionExpression">
+              <Actions>
+                <PrintDocumentAction Name="Печать — Штучная" ID="4716b5a4-93af-5940-917e-fdd82dda6cce" IgnoreErrors="false" Document="%LabelPath%" Printer="%JobPrinter%" SaveAfterPrint="false" CopiesPerSerialNumber="%JobCopies%" PrintJobTimeout="60000" UseDatabase="false" PrintToFileFileName="%JobPdfName%" PrintToFileFolder="D:\Python\newDB_Romaska\bartender_archive\gui_check\out" ResendFailedJobs="false" NamedDataSourcePrefix="BTDS_">
+                  <NamedDataSources>
+                    <Field Name="bt_massa">%Weight%</Field>
+                    <Field Name="bt_shtrih">%Barcode%</Field>
+                    <Field Name="bt_data">%ProductionDate%</Field>
+                    <Field Name="bt_dateExpiration">%ExpirationDate%</Field>
+                    <Field Name="НаименованиеПродукта">%ProductName%</Field>
+                    <Field Name="КороткоеОписание">%ShortDescription%</Field>
+                    <Field Name="РасширенноеОписание">%DescriptionText%</Field>
+                    <Field Name="НаименованиеПроизводителя">%Manufacturer%</Field>
+                    <Field Name="weight_2">%Weight2%</Field>
+                    <Field Name="weight_3">%Weight3%</Field>
+                    <Field Name="weight_12">%Weight12%</Field>
+                    <Field Name="weight_13">%Weight13%</Field>
+                  </NamedDataSources>
+                </PrintDocumentAction>
+              </Actions>
+              <ConditionExpression>
+                <Expression>[LabelKind] = 'unit'</Expression>
+                <VariableDataTypes>{"LabelKind":"Text"}</VariableDataTypes>
+              </ConditionExpression>
+            </ActionGroup>
+            <ActionGroup Name="Итоговая" ID="c890d331-991c-5f32-bf20-e81fc44054b1" RunMethod="Sequential" MessagingEnabled="false" RunType="UseConditionExpression">
+              <Actions>
+                <PrintDocumentAction Name="Печать — Итоговая" ID="802a4b27-5477-5219-8d46-42430a093982" IgnoreErrors="false" Document="%LabelPath%" Printer="%JobPrinter%" SaveAfterPrint="false" CopiesPerSerialNumber="%JobCopies%" PrintJobTimeout="60000" UseDatabase="false" PrintToFileFileName="%JobPdfName%" PrintToFileFolder="D:\Python\newDB_Romaska\bartender_archive\gui_check\out" ResendFailedJobs="false" NamedDataSourcePrefix="BTDS_">
+                  <NamedDataSources>
+                    <Field Name="bt_massa">%Weight%</Field>
+                    <Field Name="bt_shtrih">%Barcode%</Field>
+                    <Field Name="bt_data">%ProductionDate%</Field>
+                    <Field Name="bt_dateExpiration">%ExpirationDate%</Field>
+                    <Field Name="НаименованиеПродукта">%ProductName%</Field>
+                    <Field Name="КороткоеОписание">%ShortDescription%</Field>
+                    <Field Name="РасширенноеОписание">%DescriptionText%</Field>
+                    <Field Name="НаименованиеПроизводителя">%Manufacturer%</Field>
+                    <Field Name="bt_ean128">%EAN128%</Field>
+                    <Field Name="bt_dataparty">%BatchNumber%</Field>
+                    <Field Name="weight_1">%Weight1%</Field>
+                    <Field Name="weight_2">%Weight2%</Field>
+                    <Field Name="weight_3">%Weight3%</Field>
+                    <Field Name="weight_4">%Weight4%</Field>
+                    <Field Name="weight_12">%Weight12%</Field>
+                    <Field Name="weight_13">%Weight13%</Field>
+                  </NamedDataSources>
+                </PrintDocumentAction>
+              </Actions>
+              <ConditionExpression>
+                <Expression>[LabelKind] = 'total'</Expression>
+                <VariableDataTypes>{"LabelKind":"Text"}</VariableDataTypes>
+              </ConditionExpression>
+            </ActionGroup>
+          </Actions>
+        </ActionGroup>
+        <ContentData ContentDataType="TextCSV" />
+        <ScanFolder Path="D:\Python\newDB_Romaska\bartender_archive\gui_check\in" />
+        <DetectedFileSortOrderItems>
+          <SortOrderItem Field="Name" Direction="Ascending" />
+        </DetectedFileSortOrderItems>
+      </FileIntegration>
+    </Actions>
+  </ActionGroup>
+  <SourcePath />
+  <IsPrinting>false</IsPrinting>
+  <IsPrintPreview>false</IsPrintPreview>
+</IntegrationFile>

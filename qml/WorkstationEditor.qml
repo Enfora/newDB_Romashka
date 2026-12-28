@@ -176,7 +176,7 @@ ApplicationWindow {
                         objectName: "workstationUnitPrinter"
                         font.pointSize: 12
                         Layout.fillWidth: true
-                        placeholderText: "Выберите или введите принтер"
+                        placeholderText: "Оставьте пустым для вывода в PDF"
                         onAccepted: workstationEditor.save()
                         TapHandler {
                             onTapped: {
@@ -208,7 +208,7 @@ ApplicationWindow {
                         objectName: "workstationTotalPrinter"
                         font.pointSize: 12
                         Layout.fillWidth: true
-                        placeholderText: "Выберите или введите принтер"
+                        placeholderText: "Оставьте пустым для вывода в PDF"
                         onAccepted: workstationEditor.save()
                         TapHandler {
                             onTapped: {

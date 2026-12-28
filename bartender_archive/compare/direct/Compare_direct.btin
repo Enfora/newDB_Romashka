@@ -1,0 +1,25 @@
+<IntegrationFile Name="Compare_direct" Version="7" ID="f40e1b62-4e28-5532-be8d-69d61a5b1606">
+  <ActionGroup Name="IntegrationFileActionGroup" ID="12f27684-a039-51c1-a224-78c07db40bdd" RunMethod="Sequential" MessagingEnabled="false">
+    <Actions>
+      <FileIntegration Name="Compare_direct" ID="c4906eb4-09de-5d2c-84b0-538e7e3031ea" IgnoreErrors="true" DetectionMethod="Polling" PollingInterval="500" Filter="*.btxml" DetectionActionFileOperation="Replace" DetectionExtension="received" Encoding="UnicodeUTF8" DetectedFileMinimumSize="1" FailureActionFileOperation="Replace">
+        <ActionGroup ID="b2ea8940-b78c-5183-8d56-f4a301e07333" RunMethod="Sequential" MessagingEnabled="false">
+          <Actions>
+            <BarTenderProcessAction Name="Print BTXML" ID="550feb4b-a1eb-4ee1-8e61-7474009f2a28" IgnoreErrors="false" BatchScriptTimeout="60000" ResendFailedJobs="false" RunBTXMLOnly="true">
+              <BatchXml>
+                <Value>%EventData%</Value>
+              </BatchXml>
+            </BarTenderProcessAction>
+          </Actions>
+        </ActionGroup>
+        <ContentData ContentDataType="TextCSV" />
+        <ScanFolder Path="D:\Python\newDB_Romaska\bartender_archive\compare\direct\in" />
+        <DetectedFileSortOrderItems>
+          <SortOrderItem Field="Name" Direction="Ascending" />
+        </DetectedFileSortOrderItems>
+      </FileIntegration>
+    </Actions>
+  </ActionGroup>
+  <SourcePath />
+  <IsPrinting>false</IsPrinting>
+  <IsPrintPreview>false</IsPrintPreview>
+</IntegrationFile>

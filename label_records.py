@@ -54,11 +54,10 @@ def with_system_fields(fields: LabelFields, source: LabelFields | None = None) -
 
 
 def compare_label_fields(template: LabelFields, saved: LabelFields) -> FieldComparison:
-    template_names = {name for name, _ in template}
     saved_names = {name for name, _ in saved}
     return [
         (name, value, "" if name in saved_names else "!") for name, value in template
-    ] + [(name, value, "!") for name, value in saved if name not in template_names]
+    ]
 
 
 def normalize_label_type(value: str) -> str:

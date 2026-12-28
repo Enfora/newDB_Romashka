@@ -17,6 +17,7 @@ def write_total_label_job(
     context,
     *,
     weight: float,
+    pack_weights: tuple[float, ...],
     printer: str,
     created_at: datetime | None = None,
 ) -> Path:
@@ -29,5 +30,6 @@ def write_total_label_job(
         label_type=LABEL_TYPE,
         fields=list(context.fields),
         weight=weight,
+        pack_weights=pack_weights,
         created_at=created,
     )

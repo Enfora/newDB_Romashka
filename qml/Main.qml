@@ -15,6 +15,10 @@ ApplicationWindow {
     minimumHeight: 470
     visible: true
     title: "Этикетки BarTender"
+    onClosing: {
+        if (armDialog.visible)
+            armDialog.close()
+    }
     readonly property bool dark: backend.theme === "dark" || (backend.theme === "system" && Application.styleHints.colorScheme === Qt.ColorScheme.Dark)
     MaterialStyle.Material.theme: dark ? MaterialStyle.Material.Dark : MaterialStyle.Material.Light
     UniversalStyle.Universal.theme: dark ? UniversalStyle.Universal.Dark : UniversalStyle.Universal.Light
@@ -500,17 +504,6 @@ ApplicationWindow {
                         }
                     }
                     Label { text: "Системные настройки"; font.bold: true; Layout.topMargin: 8 }
-                    // IP-адрес весов теперь задаётся в рабочем месте оператора.
-                    Item {
-                        visible: false
-                        Layout.preferredWidth: 0
-                        Layout.preferredHeight: 0
-                        TextField {
-                            objectName: "config_ip_address"
-                            text: window.backend.config["ip_address"] ?? ""
-                            onTextEdited: window.backend.setConfigValue("ip_address", text)
-                        }
-                    }
                     RowLayout {
                         Layout.fillWidth: true
                         Label { text: "Определение стабильного веса"; Layout.preferredWidth: 220 }
@@ -531,28 +524,6 @@ ApplicationWindow {
                             text: window.backend.config["poll_interval"] ?? ""
                             placeholderText: "Интервал опроса, с"
                             onTextEdited: window.backend.setConfigValue("poll_interval", text)
-                        }
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "Принтер штучной этикетки"; Layout.preferredWidth: 220 }
-                        PrinterField {
-                            objectName: "config_unit_printer"
-                            backend: window.backend
-                            settingKey: "unit_printer"
-                            Layout.fillWidth: true
-                            placeholderText: "Выберите принтер"
-                        }
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "Принтер общей этикетки"; Layout.preferredWidth: 220 }
-                        PrinterField {
-                            objectName: "config_total_printer"
-                            backend: window.backend
-                            settingKey: "total_printer"
-                            Layout.fillWidth: true
-                            placeholderText: "Выберите принтер"
                         }
                     }
                 }

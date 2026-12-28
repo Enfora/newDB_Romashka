@@ -1,0 +1,27 @@
+<?xml version='1.0' encoding='utf-8'?>
+<LabelJob>
+  <__label_id>6802813a-950d-4fe3-a5ec-ab3474446dbd</__label_id>
+  <__label_type>Штучная</__label_type>
+  <__label_path>D:/Python/2380148.btw</__label_path>
+  <__printer>Microsoft Print to PDF</__printer>
+  <__copies>1</__copies>
+  <__created_at>2026-12-23T00:04:38+05:00</__created_at>
+  <Fields>
+    <Field Name="weight">24.214</Field>
+    <Field Name="bt_shtrih">250076148904</Field>
+    <Field Name="GTIN" />
+    <Field Name="bt_massa">111</Field>
+    <Field Name="weight_2"> </Field>
+    <Field Name="weight_3"> </Field>
+    <Field Name="weight_12">&lt;&gt;</Field>
+    <Field Name="weight_13">&lt;&gt;</Field>
+    <Field Name="bt_dateExpiration">08.01.27</Field>
+    <Field Name="bt_data">21.12.2026</Field>
+    <Field Name="pieces_entry">3</Field>
+    <Field Name="КороткоеОписание">Полуфабрикат охлажденый, мясной, бескостный, крупнокусковой, весовой.</Field>
+    <Field Name="НаименованиеПродукта">Окорок свиной без кости</Field>
+    <Field Name="НаименованиеПроизводителя">Производитель: ООО "Мясоперерабатывающий завод "Ромашкино". ОГРН 1175958045064Юридический адрес: 614069, Россия, Пермский край, Пермский р-он, д. Берег Камы, д. 1/5, кабинет 1Адрес производсва: 614069, Россия, Пермский край, Пермский р-он, Кондратовское с/п, д. Берег Камы, д. 1/5 тел.8(342)299-46-13</Field>
+    <Field Name="РасширенноеОписание">Категория Б. Упаковано в условиях вакуума. СТО 20143434-002-2020.  Состав: мякоть тазобедренной части свинины.Пищевая ценность на 100 г. продукта (средние значения): белок 16 г, жир 17 г. Энергетическая ценность (калорийность): 910 кДж (220 ккал). На территории предприятия используются: горчица, соя, клейковина, содержащая глютен, кунжут, сельдерей, яйца, молоко и продукты их переработки.</Field>
+    <Field Name="date_Expiration">21</Field>
+  </Fields>
+</LabelJob>

@@ -1,0 +1,39 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<LabelJob>
+  <__label_id>1e72767d-d10c-426b-a9e0-60ff0d221978</__label_id>
+  <__label_type>Итоговая</__label_type>
+  <__label_path>D:/Python/2380148BOX.btw</__label_path>
+  <__printer>Microsoft Print to PDF</__printer>
+  <__copies>1</__copies>
+  <__created_at>SPEEDCHECK</__created_at>
+  <Fields>
+    <Field Name="weight">177.070</Field>
+    <Field Name="bt_ean128">0100000002380141126121831030578611001261218180011</Field>
+    <Field Name="bt_shtrih">250076148904</Field>
+    <Field Name="bt_massa">57.861</Field>
+    <Field Name="weight_1">57.861</Field>
+    <Field Name="weight_2">
+    </Field>
+    <Field Name="weight_3">
+    </Field>
+    <Field Name="weight_4">
+    </Field>
+    <Field Name="weight_12">&lt;&gt;</Field>
+    <Field Name="weight_13">&lt;&gt;</Field>
+    <Field Name="bt_dateExpiration">08.01.27</Field>
+    <Field Name="bt_data">18.12.2026</Field>
+    <Field Name="bt_dataparty">01261218180011</Field>
+    <Field Name="pieces_entry">3</Field>
+    <Field Name="КороткоеОписание">Полуфабрикат охлажденый, мясной, бескостный, крупнокусковой, весовой.
+</Field>
+    <Field Name="НаименованиеПродукта">Окорок свиной без кости</Field>
+    <Field Name="НаименованиеПроизводителя">Производитель: ООО "Мясоперерабатывающий завод "Ромашкино". ОГРН 1175958045064
+Юридический адрес: 614069, Россия, Пермский край, Пермский р-он, д. Берег Камы, д. 1/5, кабинет 1
+Адрес производсва: 614069, Россия, Пермский край, Пермский р-он, Кондратовское с/п, д. Берег Камы, д. 1/5 тел.8(342)299-46-13</Field>
+    <Field Name="РасширенноеОписание">Категория Б. Упаковано в условиях вакуума. СТО 20143434-002-2020.  
+Состав: мякоть тазобедренной части свинины.
+Пищевая ценность на 100 г. продукта (средние значения): белок 16 г, жир 17 г. Энергетическая ценность (калорийность): 910 кДж (220 ккал). На территории предприятия используются: горчица, соя, клейковина, содержащая глютен, кунжут, сельдерей, яйца, молоко и продукты их переработки.</Field>
+    <Field Name="date_Expiration">21</Field>
+    <Field Name="GTIN" />
+  </Fields>
+</LabelJob>

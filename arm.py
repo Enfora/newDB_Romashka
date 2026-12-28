@@ -9,20 +9,19 @@ BarTender Integration Builder в папке ``bartender_inbox``.
 from __future__ import annotations
 
 import random
-import socket
 import time
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
+from pathlib import Path
 from queue import Empty, SimpleQueue
 from threading import Event, Thread
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from PySide6.QtCore import QObject, Property, QTimer, Signal
+from PySide6.QtCore import QObject, Property, QTimer, Signal, Slot
 
-import db_connection
+from scale_client import poll_scales
 from label_jobs import LabelJobWriter
 from label_records import SYSTEM_FIELD_DEFAULTS, with_system_fields
 from qt_models import TableModel
@@ -68,8 +67,6 @@ class ArmService(QObject):
         self._log = log
         self._context_provider = context_provider
         self._job_writer = job_writer or LabelJobWriter()
-        self._config: dict = {}
-        self._last_unit_weight = 0.0
         self._running = False
         self._current_weight = 0.0
         self._status = "Остановлено"
@@ -86,6 +83,7 @@ class ArmService(QObject):
         self._stability_threshold = 5
         self._zero_threshold = 0.02
         self._ip_address = ""
+        self._history_jobs: list[Path | None] = []
         self._history = TableModel(("Время создания", "Тип этикетки", "Вес, кг", "Источник"), self)
         self._history.set_bold_rule(3, "Итоговый вес")
         self._contexts: dict[UUID, LabelContext] = {}
@@ -127,7 +125,7 @@ class ArmService(QObject):
         return context.label_name if context is not None else ""
 
     @staticmethod
-    def _build_context(record, fields, config: dict, label_type: str | None = None) -> LabelContext:
+    def _build_context(record, fields, label_type: str | None = None) -> LabelContext:
         prepared = with_system_fields([(str(name), str(value)) for name, value in fields])
         values = dict(prepared)
         try:
@@ -149,24 +147,22 @@ class ArmService(QObject):
             fields=tuple(prepared),
             pieces_entry=pieces,
             date_expiration_days=expiration_days,
-            unit_printer=(str(getattr(record, "unit_printer", "") or "").strip()
-                          or str(config.get("unit_printer", "")).strip()),
-            total_printer=(str(getattr(record, "total_printer", "") or "").strip()
-                           or str(config.get("total_printer", "")).strip()),
+            unit_printer=record.unit_printer.strip() or "PDF",
+            total_printer=record.total_printer.strip() or "PDF",
             ip_address=str(getattr(record, "ip_address", "") or "").strip(),
             label_type=label_type or getattr(record, "label_type", "Штучная") or "Штучная",
         )
 
-    def select_label(self, record, fields, config: dict) -> None:
-        context = self._build_context(record, fields, config)
+    def select_label(self, record, fields) -> None:
+        context = self._build_context(record, fields)
         self._contexts[record.id] = context
         self._selected_id = record.id
         self.selectedLabelChanged.emit()
         self.stateChanged.emit()
 
-    def select_total_label(self, record, fields, config: dict) -> None:
+    def select_total_label(self, record, fields) -> None:
         """Запоминает итоговую этикетку с тем же артикулом для печати итога."""
-        self._total_context = self._build_context(record, fields, config, label_type="Итоговая")
+        self._total_context = self._build_context(record, fields, label_type="Итоговая")
         self._total_record_id = record.id
         self.stateChanged.emit()
 
@@ -250,12 +246,7 @@ class ArmService(QObject):
     def history(self):
         return self._history
 
-    @Property(str, constant=True)
-    def historyTableName(self) -> str:
-        return db_connection.LABEL_CREATION_HISTORY_TABLE
-
     def _parse_settings(self, config: dict) -> None:
-        self._config = dict(config)
         try:
             interval = float(str(config.get("poll_interval", "0.01")).strip())
         except (TypeError, ValueError):
@@ -290,6 +281,28 @@ class ArmService(QObject):
             fallback = {}
         return str(fallback.get(name, _DEFAULTS.get(name, "")))
 
+    @Slot()
+    def clearPrintInbox(self) -> None:
+        try:
+            removed = self._job_writer.clear()
+        except OSError as error:
+            self._log(f"Не удалось полностью очистить очередь печати: {error}")
+            return
+        if removed:
+            self._log(f"Из очереди печати удалено файлов: {removed}.")
+
+    def _clear_history(self) -> None:
+        self._history_jobs.clear()
+        self._history.replace([])
+
+    @Slot()
+    def closeSession(self) -> None:
+        if self._running or self._history.rowCount():
+            self.stop()
+        self._set_current_weight(0.0)
+        self._clear_history()
+        self.clearPrintInbox()
+
     def start(self, config: dict) -> None:
         if self._running:
             return
@@ -301,13 +314,6 @@ class ArmService(QObject):
             return
         self._parse_settings(config)
         self._ip_address = context.ip_address
-        try:
-            removed = self._job_writer.clear()
-        except Exception as error:
-            self._log(f"Ошибка очистки очереди заданий печати: {error}")
-        else:
-            if removed:
-                self._log(f"Очередь заданий печати очищена: удалено файлов — {removed}.")
         self._running = True
         self._status = "Взвешивание запущено"
         self._count_pieces = 0
@@ -317,9 +323,8 @@ class ArmService(QObject):
         self._pack_total_logged = False
         self._array_weight = []
         self._stable_weight = 0.0
-        self._last_unit_weight = 0.0
         self._set_current_weight(0.0)
-        self._history.replace([])
+        self._clear_history()
         self._stop_event = Event()
         self._queue = SimpleQueue()
         self._log("Старт взвешивания.")
@@ -328,7 +333,7 @@ class ArmService(QObject):
             self._queue.put(("error", "Ошибка опроса весов: не указан IP-адрес весов в рабочем месте оператора."))
             return
         self._thread = Thread(
-            target=self._poll_scales,
+            target=poll_scales,
             args=(self._ip_address, self._poll_interval, self._stop_event, self._queue),
             daemon=True,
         )
@@ -345,7 +350,6 @@ class ArmService(QObject):
         self._pack_total_logged = False
         self._count_pieces = 0
         self._set_total_weight(0.0)
-        self._last_unit_weight = 0.0
         self._status = "Остановлено"
         self._log("Окончание взвешивания.")
         self.stateChanged.emit()
@@ -372,61 +376,26 @@ class ArmService(QObject):
         timestamp = created_at.strftime("%Y-%m-%d %H:%M:%S")
         rows = self._history.rows()
         rows.append((timestamp, context.label_type, f"{weight:.3f}", source))
+        path = self._write_label_job(write_unit_label_job, UNIT_KIND_TITLE, context, weight,
+                                     context.unit_printer, created_at)
+        self._history_jobs.append(path)
         self._history.replace(rows)
-        config = dict(self._config)
-
-        def save() -> None:
-            try:
-                db_connection.save_label_creation(
-                    config,
-                    label_id=context.record_id,
-                    label_path=context.label_path,
-                    label_type=context.label_type,
-                    article=context.article,
-                    label_name=context.label_name,
-                    weight=weight,
-                    source=source,
-                    created_at=created_at,
-                )
-            except Exception as error:
-                self._queue.put(("log", f"Ошибка записи истории этикетки: {error}"))
-
-        Thread(target=save, daemon=True).start()
 
     def _record_total_weight(self, context: LabelContext | None, weight: float, created_at: datetime) -> None:
         timestamp = created_at.strftime("%Y-%m-%d %H:%M:%S")
         rows = self._history.rows()
         rows.append((timestamp, "Итоговая", f"{weight:.3f}", "Итоговый вес"))
-        self._history.replace(rows)
         total_context = self._total_context
-        history_context = total_context or context
-        if history_context is not None:
-            config = dict(self._config)
-
-            def save() -> None:
-                try:
-                    db_connection.save_label_creation(
-                        config,
-                        label_id=history_context.record_id,
-                        label_path=history_context.label_path,
-                        label_type="Итоговая",
-                        article=history_context.article,
-                        label_name=history_context.label_name,
-                        weight=weight,
-                        source="Итоговый вес",
-                        created_at=created_at,
-                    )
-                except Exception as error:
-                    self._queue.put(("log", f"Ошибка записи истории этикетки: {error}"))
-
-            Thread(target=save, daemon=True).start()
+        path = None
         if total_context is None:
-            fallback = context or history_context
-            article = fallback.article if fallback is not None else ""
-            self._log(f"Итоговая этикетка для артикула «{article}» не найдена; файл итоговой этикетки не создан.")
-            return
-        self._write_total_job(total_context, weight, self._resolve_printer(total_context, "total"),
-                              created_at=created_at)
+            article = context.article if context is not None else ""
+            self._log(f"Итоговая этикетка для артикула «{article}» не найдена.")
+        else:
+            builder = partial(write_total_label_job, pack_weights=tuple(self._pack_weights))
+            path = self._write_label_job(builder, TOTAL_KIND_TITLE, total_context, weight,
+                                         total_context.total_printer, created_at)
+        self._history_jobs.append(path)
+        self._history.replace(rows)
 
     def _set_current_weight(self, weight: float) -> None:
         weight = max(0.0, float(weight))
@@ -439,51 +408,6 @@ class ArmService(QObject):
         if weight != self._total_weight:
             self._total_weight = weight
             self.totalWeightChanged.emit()
-
-    def _poll_scales(self, ip_address: str, interval: float, stop_event: Event, queue: SimpleQueue) -> None:
-        url = f"http://{ip_address}/rawdata.html"
-        last_error = None
-        while not stop_event.is_set():
-            try:
-                request = urllib.request.Request(url, headers={"Cache-Control": "no-cache"})
-                with urllib.request.urlopen(request, timeout=2) as response:
-                    if getattr(response, "status", 200) != 200:
-                        raise OSError(f"Ошибка HTTP: {response.status} - {response.reason}")
-                    data = response.read().decode("utf-8", errors="replace")
-                lines = data.strip().splitlines()
-                if not lines or not lines[0].strip():
-                    raise ValueError("получены пустые данные от весов")
-                weight = float(lines[0].strip())
-                queue.put(("weight", max(weight, 0.0)))
-                if last_error is not None:
-                    queue.put(("log", "Связь с весами восстановлена."))
-                    last_error = None
-            except (TimeoutError, socket.timeout):
-                message = "Таймаут: весы не ответили за 2 секунды"
-                if message != last_error:
-                    queue.put(("error", message))
-                    last_error = message
-            except urllib.error.HTTPError as error:
-                message = f"Ошибка HTTP: {error.code} - {error.reason}"
-                if message != last_error:
-                    queue.put(("error", message))
-                    last_error = message
-            except urllib.error.URLError as error:
-                message = f"Ошибка соединения с весами: {error.reason}"
-                if message != last_error:
-                    queue.put(("error", message))
-                    last_error = message
-            except ValueError as error:
-                message = f"Ошибка данных весов: {error}"
-                if message != last_error:
-                    queue.put(("error", message))
-                    last_error = message
-            except Exception as error:
-                message = f"Ошибка опроса весов: {error}"
-                if message != last_error:
-                    queue.put(("error", message))
-                    last_error = message
-            stop_event.wait(interval)
 
     def _poll(self) -> None:
         changed_weight = False
@@ -499,7 +423,7 @@ class ArmService(QObject):
                 self._status = payload
                 self._log(payload)
                 state_dirty = True
-            elif kind == "weight":
+            elif kind == "weight" and self._running:
                 self._set_current_weight(payload)
                 changed_weight = True
                 self._process_weight(payload, manual=False)
@@ -548,12 +472,9 @@ class ArmService(QObject):
         self._pack_weights.append(weight)
         source = event_prefix or "Весы"
         context = self.selected_context()
-        self._last_unit_weight = weight
         if context is not None:
             created_at = datetime.now().astimezone()
             self._record_created_label(context, weight, source, created_at)
-            self._write_unit_job(context, weight, self._resolve_printer(context, "unit"),
-                                 created_at=created_at)
         self._log(f"Текущий вес: {weight:.3f}")
         self._log(f"{piece_number}/{pieces}  {timestamp}    {weight:.3f} кг")
         if piece_number == pieces:
@@ -591,24 +512,8 @@ class ArmService(QObject):
         self._process_weight(weight, manual=True)
 
 
-    def _resolve_printer(self, context: LabelContext, kind: str, config: dict | None = None) -> str:
-        settings = self._config if config is None else config
-        printer = context.unit_printer if kind == "unit" else context.total_printer
-        if printer:
-            return printer
-        key = "unit_printer" if kind == "unit" else "total_printer"
-        return str((settings or {}).get(key, "")).strip()
-
-    def _write_unit_job(self, context: LabelContext, weight: float, printer: str,
-                        created_at: datetime | None = None) -> None:
-        self._write_label_job(write_unit_label_job, UNIT_KIND_TITLE, context, weight, printer, created_at)
-
-    def _write_total_job(self, context: LabelContext, weight: float, printer: str,
-                         created_at: datetime | None = None) -> None:
-        self._write_label_job(write_total_label_job, TOTAL_KIND_TITLE, context, weight, printer, created_at)
-
     def _write_label_job(self, builder, kind_title: str, context: LabelContext, weight: float, printer: str,
-                         created_at: datetime | None) -> None:
+                         created_at: datetime) -> Path | None:
         try:
             path = builder(self._job_writer, context, weight=weight, printer=printer, created_at=created_at)
         except Exception as error:
@@ -616,32 +521,24 @@ class ArmService(QObject):
             return
         self._log(f"Файл задания печати ({kind_title}) создан: {path.name} -> {printer or 'принтер по умолчанию'}.")
 
-    def print_selected(self, kind: str, config: dict) -> None:
-        if kind == "total":
-            context = self._total_context
-            if context is None:
-                unit = self._display_context()
-                article = unit.article if unit is not None else ""
-                self._log(f"Итоговая этикетка для артикула «{article}» не найдена.")
-                return
-        else:
-            context = self._active_context if self._running else None
-            if context is None and self._selected_id is not None:
-                context = self._contexts.get(self._selected_id)
-            if context is None:
-                self._log("Не выбрана этикетка для печати.")
-                return
-        printer = self._resolve_printer(context, kind, config)
-        if kind == "unit":
-            weight = self._last_unit_weight if self._last_unit_weight else self._current_weight
-        else:
-            weight = self._total_weight if self._total_weight else self._current_weight
-        kind_title = UNIT_KIND_TITLE if kind == "unit" else TOTAL_KIND_TITLE
-        self._log(f"Формирование задания печати ({kind_title}): {context.display} -> {printer or 'принтер по умолчанию'}.")
-        if kind == "unit":
-            self._write_unit_job(context, weight, printer)
-        else:
-            self._write_total_job(context, weight, printer)
+        return path
+
+    @Slot(int, result=bool)
+    def canPrintHistory(self, row: int) -> bool:
+        return 0 <= row < len(self._history_jobs) and self._history_jobs[row] is not None
+
+    @Slot(int)
+    def printHistory(self, row: int) -> None:
+        if not self.canPrintHistory(row):
+            return
+        try:
+            path = self._job_writer.reprint(self._history_jobs[row])
+        except OSError as error:
+            self._status = f"Повторная печать невозможна: {error}"
+            self._log(self._status)
+            self.stateChanged.emit()
+            return
+        self._log(f"Повторная печать из очереди: {path.name}")
 
 
 def open_arm_form(controller: "AppController") -> None:
@@ -667,13 +564,3 @@ def close_pack(controller: "AppController") -> None:
 def test_weight(controller: "AppController") -> None:
     """Кнопка «Тест» в окне АРМ."""
     controller._arm.test_weight(dict(controller._config))
-
-
-def print_unit_label(controller: "AppController") -> None:
-    """Кнопка «Печать штучной» в окне АРМ."""
-    controller._arm.print_selected("unit", dict(controller._config))
-
-
-def print_total_label(controller: "AppController") -> None:
-    """Кнопка «Печать итоговой» в окне АРМ."""
-    controller._arm.print_selected("total", dict(controller._config))

@@ -1,0 +1,25 @@
+<IntegrationFile Name="Romaska_XML" Version="7" ID="d5727334-fa1a-4eea-853e-d73a06f878bf">
+  <ActionGroup Name="IntegrationFileActionGroup" ID="e452287d-679c-4e45-bc47-1e18b514b8d0" RunMethod="Sequential" MessagingEnabled="false">
+    <Actions>
+      <FileIntegration Name="Romaska BTXML" ID="53e0b4f0-e33c-4cac-a3fd-92054c875fc6" IgnoreErrors="true" DetectionMethod="Polling" PollingInterval="500" Filter="*.btxml" DetectionActionFileOperation="Replace" DetectionExtension="received" Encoding="UnicodeUTF8" DetectedFileMinimumSize="1" FailureActionFileOperation="Replace">
+        <ActionGroup ID="52e04a15-d156-47d9-af0f-ad6a9b40e596" RunMethod="Sequential" MessagingEnabled="false">
+          <Actions>
+            <BarTenderProcessAction Name="Print BTXML" ID="0b06f828-573e-468b-93c7-465157209e54" IgnoreErrors="false" BatchScriptTimeout="60000" ResendFailedJobs="false" RunBTXMLOnly="true">
+              <BatchXml>
+                <Value>%EventData%</Value>
+              </BatchXml>
+            </BarTenderProcessAction>
+          </Actions>
+        </ActionGroup>
+        <ContentData ContentDataType="TextCSV" />
+        <ScanFolder Path="D:\Python\newDB_Romaska\bartender_inbox" />
+        <DetectedFileSortOrderItems>
+          <SortOrderItem Field="Name" Direction="Ascending" />
+        </DetectedFileSortOrderItems>
+      </FileIntegration>
+    </Actions>
+  </ActionGroup>
+  <SourcePath />
+  <IsPrinting>false</IsPrinting>
+  <IsPrintPreview>false</IsPrintPreview>
+</IntegrationFile>

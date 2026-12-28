@@ -1,0 +1,69 @@
+<?xml version='1.0' encoding='utf-8'?>
+<XMLScript Version="2.0">
+  <Command Name="1e72767d-d10c-426b-a9e0-60ff0d221978">
+    <Print>
+      <Format CloseAtEndOfJob="true">D:\Python\2380148BOX.btw</Format>
+      <PrintSetup>
+        <IdenticalCopiesOfLabel>1</IdenticalCopiesOfLabel>
+        <Printer>PDF</Printer>
+        <PrintToFileName MakeUnique="true" SelectAtPrintTime="false">D:\Python\newDB_Romaska\bartender_archive\compare\direct\bartender_pdf\2026-12-23T01-27-12.938689-05-00_Итоговая_177.070.pdf</PrintToFileName>
+      </PrintSetup>
+      <NamedSubString Name="bt_ean128">
+        <Value>0100000002380141126121831030578611001261218180011</Value>
+      </NamedSubString>
+      <NamedSubString Name="bt_shtrih">
+        <Value>250076148904</Value>
+      </NamedSubString>
+      <NamedSubString Name="bt_massa">
+        <Value>177.070</Value>
+      </NamedSubString>
+      <NamedSubString Name="weight_1">
+        <Value>57.861</Value>
+      </NamedSubString>
+      <NamedSubString Name="weight_2">
+        <Value>
+    </Value>
+      </NamedSubString>
+      <NamedSubString Name="weight_3">
+        <Value>
+    </Value>
+      </NamedSubString>
+      <NamedSubString Name="weight_4">
+        <Value>
+    </Value>
+      </NamedSubString>
+      <NamedSubString Name="weight_12">
+        <Value>&lt;&gt;</Value>
+      </NamedSubString>
+      <NamedSubString Name="weight_13">
+        <Value>&lt;&gt;</Value>
+      </NamedSubString>
+      <NamedSubString Name="bt_dateExpiration">
+        <Value>08.01.27</Value>
+      </NamedSubString>
+      <NamedSubString Name="bt_data">
+        <Value>18.12.2026</Value>
+      </NamedSubString>
+      <NamedSubString Name="bt_dataparty">
+        <Value>01261218180011</Value>
+      </NamedSubString>
+      <NamedSubString Name="КороткоеОписание">
+        <Value>Полуфабрикат охлажденый, мясной, бескостный, крупнокусковой, весовой.
+</Value>
+      </NamedSubString>
+      <NamedSubString Name="НаименованиеПродукта">
+        <Value>Окорок свиной без кости</Value>
+      </NamedSubString>
+      <NamedSubString Name="НаименованиеПроизводителя">
+        <Value>Производитель: ООО "Мясоперерабатывающий завод "Ромашкино". ОГРН 1175958045064
+Юридический адрес: 614069, Россия, Пермский край, Пермский р-он, д. Берег Камы, д. 1/5, кабинет 1
+Адрес производсва: 614069, Россия, Пермский край, Пермский р-он, Кондратовское с/п, д. Берег Камы, д. 1/5 тел.8(342)299-46-13</Value>
+      </NamedSubString>
+      <NamedSubString Name="РасширенноеОписание">
+        <Value>Категория Б. Упаковано в условиях вакуума. СТО 20143434-002-2020.  
+Состав: мякоть тазобедренной части свинины.
+Пищевая ценность на 100 г. продукта (средние значения): белок 16 г, жир 17 г. Энергетическая ценность (калорийность): 910 кДж (220 ккал). На территории предприятия используются: горчица, соя, клейковина, содержащая глютен, кунжут, сельдерей, яйца, молоко и продукты их переработки.</Value>
+      </NamedSubString>
+    </Print>
+  </Command>
+</XMLScript>

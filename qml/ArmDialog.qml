@@ -14,6 +14,8 @@ Dialog {
     width: parent ? parent.width : 0
     height: parent ? parent.height : 0
     title: "АРМ"
+    onAboutToShow: backend.arm.clearPrintInbox()
+    onAboutToHide: backend.arm.closeSession()
 
     contentItem: Item {
         SplitView {
@@ -179,21 +181,13 @@ Dialog {
                     }
                 }
 
-                RowLayout {
+                Button {
+                    objectName: "armPrintButton"
+                    text: "Печать"
                     Layout.fillWidth: true
-                    spacing: 7
-                    Button {
-                        objectName: "armPrintUnitButton"
-                        text: "Печать штучной"
-                        Layout.fillWidth: true
-                        onClicked: armDialog.backend.armPrintUnit()
-                    }
-                    Button {
-                        objectName: "armPrintTotalButton"
-                        text: "Печать итоговой"
-                        Layout.fillWidth: true
-                        onClicked: armDialog.backend.armPrintTotal()
-                    }
+                    enabled: historyTable.selectedRow >= 0
+                             && armDialog.backend.arm.canPrintHistory(historyTable.selectedRow)
+                    onClicked: armDialog.backend.arm.printHistory(historyTable.selectedRow)
                 }
 
                 Item { Layout.fillHeight: true }
@@ -207,12 +201,20 @@ Dialog {
 
                 Label {
                     objectName: "armHistoryTableName"
-                    text: "Таблица: " + armDialog.backend.arm.historyTableName
+                    text: "История взвешиваний"
                     font.bold: true
                 }
 
                 DataTable {
+                    id: historyTable
                     objectName: "armHistoryTable"
+                    onRowClicked: function(row) { selectedRow = row }
+                    Connections {
+                        target: historyTable.dataModel
+                        function onModelReset() {
+                            historyTable.selectedRow = historyTable.dataModel.rowCount() - 1
+                        }
+                    }
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     dataModel: armDialog.backend.arm.history

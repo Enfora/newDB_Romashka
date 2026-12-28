@@ -9,15 +9,16 @@ from uuid import UUID
 
 from PySide6.QtCore import QLibraryInfo, QObject, Property, QTimer, QUrl, Signal, Slot
 
-from arm import (ArmService, close_pack, open_arm_form, print_total_label, print_unit_label, start_weighing,
-                 stop_weighing, test_weight)
-from arm_fields import ArmFieldCache, ArmLabelSet, find_total_label
+from arm import ArmService
+from arm_fields import ArmFieldCache, find_total_label
+from qt_arm import ArmActions
+from qt_workstations import WorkstationActions
 from bartender_fields import read_label_field_descriptions, read_label_fields, render_label_preview
 from db_connection import (LABEL_DATABASE, DatabaseOperations, load_config, load_field_descriptions,
                            load_label_fields, save_config, save_field_descriptions, save_ui_preferences)
 from label_records import (GTIN_FIELD, GTIN_LENGTH, SYSTEM_FIELD_DEFAULTS, SYSTEM_FIELD_DESCRIPTIONS,
                            SYSTEM_FIELD_NAMES, FieldComparison, LabelFields, LabelRecord, Workstation,
-                           compare_label_fields, normalize_label_type, normalize_operator_number,
+                           compare_label_fields, normalize_label_type,
                            validate_field_value, validate_label_fields, with_system_fields)
 from printers import available_printers
 from qt_models import TableModel
@@ -48,7 +49,7 @@ class ConsoleStream(TextIOBase):
         return len(text)
 
 
-class AppController(QObject):
+class AppController(QObject, WorkstationActions, ArmActions):
     stateChanged = Signal()
     configChanged = Signal()
     consoleChanged = Signal()
@@ -67,8 +68,7 @@ class AppController(QObject):
     printersChanged = Signal()
 
     _defaults = dict(host="localhost", port="5432", dbname="postgres", user="postgres", password="", connect_timeout="5",
-                     ip_address="", stability_threshold="5", poll_interval="0.01", zero_threshold="0.02",
-                     unit_printer="", total_printer="")
+                     stability_threshold="5", poll_interval="0.01", zero_threshold="0.02")
 
     def __init__(self, active_style: str = "Fusion") -> None:
         super().__init__()
@@ -99,7 +99,7 @@ class AppController(QObject):
         self._pending_edit_key: tuple[UUID, str] | None = None
         self._updates: SimpleQueue[Callable[[], None]] = SimpleQueue()
         self._field_results: SimpleQueue[Callable[[], None]] = SimpleQueue()
-        self._queued_lookup: tuple[LabelRecord, dict, int] | None = None
+        self._queued_lookup: tuple[LabelRecord, dict, int, LabelRecord | None] | None = None
         self._lookup_generation = 0
         self._queued_definition: tuple[LabelRecord, dict, list[tuple[str, str]], bool] | None = None
         self._db_pending = False
@@ -114,7 +114,7 @@ class AppController(QObject):
         self._preview_worker_active = False
         self._queued_preview: tuple[int, str, LabelFields] | None = None
         self._preview_results: SimpleQueue[tuple[int, bytes | None, str]] = SimpleQueue()
-        self._arm_fields = ArmFieldCache(lambda config, record: load_label_fields(config, record))
+        self._arm_fields = ArmFieldCache()
         self._arm = ArmService(self._log, self._arm_context, self)
         self._timer = QTimer(self, interval=40)
         self._timer.timeout.connect(self._poll)
@@ -446,146 +446,6 @@ class AppController(QObject):
                     unitPrinter=record.unit_printer if record else "",
                     totalPrinter=record.total_printer if record else "", fields=fields)
 
-    def _receive_operators(self, numbers: list[str]) -> None:
-        def finish() -> None:
-            self._operators = numbers
-            self.operatorsChanged.emit()
-        self._updates.put(finish)
-
-    @Slot(str, result=str)
-    def addOperator(self, value: str) -> str:
-        if self.dbBusy:
-            return "Дождитесь окончания операции с базой данных."
-        try:
-            number = normalize_operator_number(value)
-        except ValueError as error:
-            return str(error)
-
-        def receive(saved: str) -> None:
-            def finish() -> None:
-                self._operators = sorted(set(self._operators) | {saved})
-                if not any(ws.operator_number == saved for ws in self._workstations):
-                    self._workstations.append(Workstation(saved))
-                    self._workstations.sort(key=lambda item: item.operator_number)
-                self.operatorsChanged.emit()
-                self.workstationsChanged.emit()
-                self.operatorAdded.emit(saved)
-            self._updates.put(finish)
-
-        self._run_db(lambda config: self._database.add_operator(config, number, receive))
-        return ""
-
-    @Slot()
-    def loadWorkstations(self) -> None:
-        def receive(workstations: list[Workstation]) -> None:
-            self._updates.put(lambda: self._apply_workstations(workstations))
-
-        self._run_db(lambda config: self._database.load_workstations(config, receive))
-
-    def _apply_workstations(self, workstations: list[Workstation]) -> None:
-        self._workstations = list(workstations)
-        by_number = {item.operator_number: item for item in self._workstations}
-        for record_id, record in list(self._records.items()):
-            item = by_number.get(record.operator_number)
-            if item is None:
-                continue
-            self._records[record_id] = LabelRecord(
-                record.operator_number, record.label_path, id=record.id, article=record.article,
-                label_name=record.label_name, label_type=record.label_type,
-                unit_printer=item.unit_printer, total_printer=item.total_printer,
-                ip_address=item.ip_address, workstation_id=item.id,
-            )
-            self._arm_fields.invalidate(record.id)
-            self._arm.invalidate_label(record.id)
-        self._operators = sorted(by_number)
-        self.operatorsChanged.emit()
-        self.workstationsChanged.emit()
-        self._render_labels()
-        self.stateChanged.emit()
-
-    @Slot(str, result='QVariantMap')
-    def prepareWorkstation(self, workstation_id: str) -> dict:
-        item = next((ws for ws in self._workstations if str(ws.id) == str(workstation_id)), None)
-        if item is None:
-            return dict(id="", operatorNumber="", unitPrinter="", totalPrinter="", ipAddress="")
-        return dict(id="" if item.id is None else str(item.id), operatorNumber=item.operator_number,
-                    unitPrinter=item.unit_printer, totalPrinter=item.total_printer,
-                    ipAddress=item.ip_address)
-
-    @Slot(str, str, str, str, str, result=str)
-    def saveWorkstation(self, workstation_id: str, number: str, unit_printer: str, total_printer: str,
-                        ip_address: str) -> str:
-        if self.dbBusy:
-            return "Дождитесь окончания операции с базой данных."
-        try:
-            numeric_id = int(workstation_id) if str(workstation_id).strip() else None
-        except ValueError:
-            return "Некорректный идентификатор рабочего места."
-        try:
-            workstation = Workstation.from_fields(number, unit_printer, total_printer, ip_address,
-                                                  workstation_id=numeric_id)
-        except ValueError as error:
-            return str(error)
-        duplicate = next((ws for ws in self._workstations
-                          if ws.operator_number == workstation.operator_number
-                          and ws.id != workstation.id), None)
-        if duplicate is not None:
-            return f"Рабочее место с номером {workstation.operator_number!r} уже существует."
-
-        def receive(saved: Workstation) -> None:
-            self._updates.put(lambda: self._apply_saved_workstation(saved))
-
-        self._run_db(lambda config: self._database.save_workstation(config, workstation, receive))
-        return ""
-
-    def _apply_saved_workstation(self, saved: Workstation) -> None:
-        previous = next((ws for ws in self._workstations if ws.id == saved.id), None)
-        old_number = previous.operator_number if previous is not None else saved.operator_number
-        self._workstations = [ws for ws in self._workstations if ws.id != saved.id]
-        self._workstations.append(saved)
-        self._workstations.sort(key=lambda item: item.operator_number)
-        for record_id, record in list(self._records.items()):
-            if record.operator_number in (old_number, saved.operator_number):
-                self._records[record_id] = LabelRecord(
-                    saved.operator_number, record.label_path, id=record.id, article=record.article,
-                    label_name=record.label_name, label_type=record.label_type,
-                    unit_printer=saved.unit_printer, total_printer=saved.total_printer,
-                    ip_address=saved.ip_address, workstation_id=saved.id,
-                )
-                self._arm_fields.invalidate(record.id)
-                self._arm.invalidate_label(record.id)
-        self._operators = sorted({item.operator_number for item in self._workstations})
-        self.operatorsChanged.emit()
-        self.workstationsChanged.emit()
-        self._render_labels()
-        self.stateChanged.emit()
-
-    @Slot(str, result=str)
-    def deleteWorkstation(self, workstation_id: str) -> str:
-        if self.dbBusy:
-            return "Дождитесь окончания операции с базой данных."
-        try:
-            numeric_id = int(workstation_id)
-        except (TypeError, ValueError):
-            return "Некорректный идентификатор рабочего места."
-        item = next((ws for ws in self._workstations if ws.id == numeric_id), None)
-        if item is None:
-            return "Рабочее место не найдено."
-        if any(record.operator_number == item.operator_number for record in self._records.values()):
-            return "Нельзя удалить рабочее место: к нему привязаны этикетки."
-
-        def receive(deleted_id: int) -> None:
-            def finish() -> None:
-                self._workstations = [ws for ws in self._workstations if ws.id != deleted_id]
-                self._operators = sorted({ws.operator_number for ws in self._workstations})
-                self.operatorsChanged.emit()
-                self.workstationsChanged.emit()
-                self.stateChanged.emit()
-            self._updates.put(finish)
-
-        self._run_db(lambda config: self._database.delete_workstation(config, numeric_id, receive))
-        return ""
-
     @staticmethod
     def _parse_editor_fields(fields) -> LabelFields:
         result: LabelFields = []
@@ -811,123 +671,6 @@ class AppController(QObject):
         else:
             finish()
 
-    def _arm_fields_override(self, record: LabelRecord) -> LabelFields | None:
-        if self._fields_key == record.fields_key and self._fields.rows():
-            return [(name, value) for name, value, _ in self._fields.rows()]
-        if record.fields_key in self._pending_fields:
-            return list(self._pending_fields[record.fields_key])
-        return None
-
-    def _prepare_arm_labels(self, record: LabelRecord, config: dict) -> ArmLabelSet:
-        unit = self._arm_fields.get(record, config, self._arm_fields_override(record))
-        total_record = find_total_label(self._records.values(), record)
-        total = None
-        if total_record is not None:
-            total = self._arm_fields.get(total_record, config, self._arm_fields_override(total_record))
-        return ArmLabelSet(unit=unit, total=total)
-
-    def _select_arm_record(self, record_id: UUID) -> bool:
-        record = self._records.get(record_id)
-        if record is None:
-            return False
-        total_record = find_total_label(self._records.values(), record)
-        total_id = "" if total_record is None else str(total_record.id)
-        cached = (self._arm_fields.has(record)
-                  and (total_record is None or self._arm_fields.has(total_record)))
-        if cached and self._arm.totalLabelId == total_id and self._arm.select_cached(record_id):
-            return True
-        config = dict(self._config)
-        try:
-            labels = self._prepare_arm_labels(record, config)
-        except Exception as error:
-            self._log(f"Ошибка загрузки полей этикетки: {error}")
-            return False
-        self._arm.select_label(record, list(labels.unit.fields), config)
-        if labels.total is not None and total_record is not None:
-            self._arm.select_total_label(total_record, list(labels.total.fields), config)
-        else:
-            self._arm.clear_total_label()
-        return True
-
-    def _ensure_arm_label(self) -> bool:
-        if self._arm.selectedLabelId:
-            return True
-        if self._selected is not None:
-            return self._select_arm_record(self._selected)
-        return False
-
-    def _invalidate_arm_label(self, record_id: UUID) -> None:
-        total_was_selected = self._arm.totalLabelId == str(record_id)
-        self._arm_fields.invalidate(record_id)
-        self._arm.invalidate_label(record_id)
-        if self._arm.running:
-            return
-        if self._arm.selectedLabelId == str(record_id):
-            self._select_arm_record(record_id)
-        elif total_was_selected and self._arm.selectedLabelId:
-            try:
-                self._select_arm_record(UUID(self._arm.selectedLabelId))
-            except ValueError:
-                pass
-
-    @Slot()
-    def openArm(self) -> None:
-        # Поля читаются из базы один раз на открытие АРМ; дальше меняется только вес.
-        try:
-            self._arm_fields.clear()
-            if self._selected is not None:
-                self._select_arm_record(self._selected)
-        except Exception as error:
-            self._log(f"Ошибка подготовки АРМ: {error}")
-        open_arm_form(self)
-
-    @Slot(str)
-    def armSelectLabel(self, label_id: str) -> None:
-        try:
-            record_id = UUID(label_id)
-        except (TypeError, ValueError):
-            return
-        self._select_arm_record(record_id)
-
-    @Slot()
-    def armStart(self) -> None:
-        if self._ensure_arm_label():
-            start_weighing(self)
-
-    @Slot()
-    def armStop(self) -> None:
-        stop_weighing(self)
-
-    @Slot()
-    def armClosePack(self) -> None:
-        close_pack(self)
-
-    @Slot()
-    def armTest(self) -> None:
-        if self._ensure_arm_label():
-            test_weight(self)
-
-    @Slot()
-    def armPrintUnit(self) -> None:
-        if self._ensure_arm_label():
-            print_unit_label(self)
-
-    @Slot()
-    def armPrintTotal(self) -> None:
-        if self._ensure_arm_label():
-            print_total_label(self)
-
-    def _arm_context(self) -> dict:
-        defaults = dict(SYSTEM_FIELD_DEFAULTS)
-        values = {name: value for name, value, _ in self._fields.rows()}
-        record = self._records.get(self._selected)
-        return {
-            "pieces_entry": values.get("pieces_entry", defaults["pieces_entry"]),
-            "date_Expiration": values.get("date_Expiration", defaults["date_Expiration"]),
-            "article": record.article if record else "",
-            "label_name": record.label_name if record else "",
-        }
-
     @Slot(QUrl, result=str)
     def localPath(self, url: QUrl) -> str:
         return url.toLocalFile()
@@ -954,7 +697,8 @@ class AppController(QObject):
 
     def _request_fields(self, record: LabelRecord | None) -> None:
         self._lookup_generation += 1
-        self._queued_lookup = (record, dict(self._config), self._lookup_generation) if record else None
+        total = find_total_label(self._records.values(), record) if record and record.label_type != "Итоговая" else None
+        self._queued_lookup = (record, dict(self._config), self._lookup_generation, total) if record else None
         self._start_next_field_job()
 
     def _start_next_field_job(self) -> None:
@@ -979,13 +723,19 @@ class AppController(QObject):
         if self._fields_key == record.fields_key:
             self._fields.replace(self._sorted_field_rows(rows))
 
-    def _lookup_fields(self, record: LabelRecord, config: dict, generation: int) -> None:
+    def _lookup_fields(self, record: LabelRecord, config: dict, generation: int, total: LabelRecord | None) -> None:
         try:
             fields = load_label_fields(config, record)
         except Exception as error:
             self._log(f"Ошибка загрузки сохранённых полей: {error}")
             self._field_results.put(lambda: self._preview_fields_unavailable(record, generation))
             return
+        total_fields = None
+        if total is not None:
+            try:
+                total_fields = load_label_fields(config, total)
+            except Exception as error:
+                self._log(f"Ошибка загрузки полей итоговой этикетки: {error}")
         stored_descriptions = getattr(fields, "descriptions", {})
         if not stored_descriptions:
             try:
@@ -1007,6 +757,11 @@ class AppController(QObject):
             if self._fields_key == record.fields_key:
                 self._field_descriptions = descriptions
                 self._fields.set_column_replacements(0, descriptions)
+            self._arm_fields.get(record, fields)
+            if total is not None:
+                self._arm_fields.invalidate(total.id)
+                if total_fields is not None:
+                    self._arm_fields.get(total, total_fields)
             template = self._pending_fields.get(record.fields_key)
             rows = self._display_field_rows(template, fields)
             self._show_fields(record, rows)
@@ -1047,23 +802,12 @@ class AppController(QObject):
         existing_values = dict(saved_values)
         existing_values.update(dict(current_values or []))
         saved_with_system = with_system_fields(saved)
-        saved_main = [(name, value) for name, value in saved_with_system if name not in SYSTEM_FIELD_NAMES]
-        saved_names = {name for name, _ in saved_main}
-        template_names = [name for name, _ in template_fields]
-        rows: FieldComparison = []
-        field_values: LabelFields = []
-        for name, template_value in template_fields:
-            if name in SYSTEM_FIELD_NAMES:
-                continue
-            value = template_value if read_values else existing_values.get(name, "")
-            field_values.append((name, value))
-            rows.append((name, value, "" if name in saved_names else "!"))
-        for name, value in saved_main:
-            if name not in template_names:
-                rows.append((name, existing_values.get(name, value), "!"))
-        for name, default in SYSTEM_FIELD_DEFAULTS:
-            rows.append((name, existing_values.get(name, default), ""))
+        field_values = [
+            (name, value if read_values else existing_values.get(name, ""))
+            for name, value in template_fields if name not in SYSTEM_FIELD_NAMES
+        ]
         fields = with_system_fields(field_values, source=list(existing_values.items()))
+        rows = self._display_field_rows(fields, saved)
         differences = sum(status == "!" for _, _, status in rows)
         self._log(f"ОК: полей в BarTender: {len(template_fields)}, в базе: {len(saved)}, несовпадений: {differences}.")
 

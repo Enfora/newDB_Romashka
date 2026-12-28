@@ -1,10 +1,4 @@
-"""Кэш значений полей этикетки для АРМ.
-
-При открытии формы АРМ значения полей выбранной этикетки читаются из базы
-данных один раз. При взвешивании меняется только вес, поэтому файл задания
-печати формируется из сохранённого снимка полей и текущего веса без
-повторных обращений к базе.
-"""
+"""Снимки полей, подготовленные до открытия АРМ."""
 
 from __future__ import annotations
 
@@ -70,17 +64,11 @@ def find_total_label(records, unit_record: LabelRecord) -> LabelRecord | None:
 
 
 class ArmFieldCache:
-    """Хранит поля этикеток, прочитанные из БД один раз при открытии АРМ."""
+    """Локальный кэш без доступа к PostgreSQL."""
 
-    def __init__(self, loader) -> None:
-        self._loader = loader
+    def __init__(self) -> None:
         self._entries: dict[tuple[UUID, str], ArmLabelSnapshot] = {}
         self._lock = RLock()
-
-    def clear(self) -> None:
-        """Сбрасывает кэш (вызывается при открытии формы АРМ)."""
-        with self._lock:
-            self._entries.clear()
 
     def invalidate(self, record_id: UUID) -> None:
         """Удаляет из кэша поля указанной этикетки."""
@@ -88,19 +76,16 @@ class ArmFieldCache:
             for key in [key for key in self._entries if key[0] == record_id]:
                 del self._entries[key]
 
-    def has(self, record: LabelRecord) -> bool:
-        with self._lock:
-            return record.fields_key in self._entries
-
-    def get(self, record: LabelRecord, config: dict, fields: LabelFields | None = None) -> ArmLabelSnapshot:
-        """Возвращает снимок полей, читая их из БД только при первом обращении."""
+    def get(self, record: LabelRecord, fields: LabelFields | None = None) -> ArmLabelSnapshot:
         key = record.fields_key
         with self._lock:
             cached = self._entries.get(key)
         if cached is not None and fields is None:
             return cached
 
-        source = list(fields) if fields is not None else list(self._loader(config, record))
+        if fields is None:
+            raise ValueError(f"Поля {record.label_name} ещё не загружены. Повторите выбор этикетки.")
+        source = fields
         prepared = tuple(
             with_system_fields([(str(name), "" if value is None else str(value)) for name, value in source])
         )
